@@ -1,4 +1,4 @@
-# Synology Download Station (Windows)
+# Synology Download Station Client (Windows)
 
 Minimalistická nativní Windows aplikace (C# / .NET 7 WPF) pro rychlé spouštění stahování na Synology NAS (Download Station) přes odkaz (`magnet:`, `http://`, `https://`, `ftp://`) nebo soubor `.torrent`.
 
