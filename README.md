@@ -1,6 +1,8 @@
-# Synology Download Station (Windows)
+# Synology Download Station Client (Windows)
 
 Minimalistická nativní Windows aplikace (C# / .NET 7 WPF) pro rychlé spouštění stahování na Synology NAS (Download Station) přes odkaz (`magnet:`, `http://`, `https://`, `ftp://`) nebo soubor `.torrent`.
+
+<img width="507" height="871" alt="image" src="https://github.com/user-attachments/assets/5cebc340-d1d1-4e69-8991-3144420e47ed" />
 
 ## Funkce
 - Běží po spuštění tiše v **oznamovací oblasti (System Tray)** se stavovou ikonou ve stylu Synology Download Station: oranžová šipka v pozadí je vždy statická, přední šipka ukazuje stav (**zelená** = vše dokončeno, **červená** = nepřipojeno / nelze se připojit, **modrá animovaná shora dolů** = probíhá stahování).
