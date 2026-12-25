@@ -39,8 +39,25 @@ public class DownloadStatusMonitorTests
         var btTask = new ActiveDownloadTask("Ubuntu-24.04-desktop.iso", 1000, 450, 10, 12);
         var httpTask = new ActiveDownloadTask("Archive.zip", 1000, 500, 0, null);
 
-        Assert.Equal("Ubuntu-24.04-deskto… 45% S:12 55s", DownloadStatusMonitor.FormatTaskLine(btTask));
-        Assert.Equal("Archive.zip 50% --", DownloadStatusMonitor.FormatTaskLine(httpTask));
+        Assert.Equal("Ubuntu-24.04-deskto… 45.0% S:12 55s", DownloadStatusMonitor.FormatTaskLine(btTask));
+        Assert.Equal("Archive.zip 50.0% --", DownloadStatusMonitor.FormatTaskLine(httpTask));
+    }
+
+    [Theory]
+    [InlineData(1000, 0, 0.0, "0.0%")]
+    [InlineData(1000, 998, 99.8, "99.8%")]
+    [InlineData(10000, 9999, 99.9, "99.9%")]
+    [InlineData(1000, 1000, 100.0, "100.0%")]
+    public void ProgressPercent_ShowsOneDecimalAndNeverRoundsIncompleteTo100(
+        long total,
+        long downloaded,
+        double expectedPercent,
+        string expectedText)
+    {
+        var task = new ActiveDownloadTask("File.iso", total, downloaded, 10, null);
+
+        Assert.Equal(expectedPercent, task.ProgressPercent);
+        Assert.Contains(expectedText, DownloadStatusMonitor.FormatTaskLine(task));
     }
 
     [Fact]
@@ -52,7 +69,7 @@ public class DownloadStatusMonitorTests
         };
         string singleTooltip = DownloadStatusMonitor.FormatStatusTooltip(
             new DownloadStatusSnapshot(TrayAppStatus.Downloading, 1, ActiveTasks: single));
-        Assert.Equal("Synology Download Station\nUbuntu-24.04.iso 45% S:12 55s", singleTooltip);
+        Assert.Equal("Synology Download Station\nUbuntu-24.04.iso 45.0% S:12 55s", singleTooltip);
         Assert.True(singleTooltip.Length <= TrayIconService.MaxTooltipLength);
 
         var many = Enumerable.Range(1, 6)
@@ -65,6 +82,46 @@ public class DownloadStatusMonitorTests
         Assert.StartsWith("Synology Download Station\n", manyTooltip);
         Assert.Contains("\n+", manyTooltip);
         Assert.Contains("další", manyTooltip);
+    }
+
+    [Fact]
+    public void BuildWindowDisplayState_Downloading_ReturnsAllTasksWithoutLimit()
+    {
+        var tasks = Enumerable.Range(1, 10)
+            .Select(i => new ActiveDownloadTask($"VeryLongTorrentFileName_{i}.iso", 1000, i == 1 ? 998 : 450, 10, i % 2 == 0 ? 12 : null))
+            .ToList();
+
+        ActiveDownloadsDisplayState state = DownloadStatusMonitor.BuildWindowDisplayState(
+            new DownloadStatusSnapshot(TrayAppStatus.Downloading, tasks.Count, ActiveTasks: tasks));
+
+        Assert.Equal("Aktuálně stahované (10)", state.HeaderText);
+        Assert.Null(state.EmptyStateMessage);
+        Assert.Equal(10, state.Items.Count);
+        Assert.Equal("VeryLongTorrentFileName_1.iso", state.Items[0].Title);
+        Assert.Equal("99.8%", state.Items[0].ProgressText);
+        Assert.Null(state.Items[0].SeedersText);
+        Assert.Equal("S:12", state.Items[1].SeedersText);
+        Assert.Equal("45.0%", state.Items[1].ProgressText);
+        Assert.Equal("55s", state.Items[1].EtaText);
+    }
+
+    [Fact]
+    public void BuildWindowDisplayState_IdleAndDisconnected_ReturnsCzechEmptyMessages()
+    {
+        ActiveDownloadsDisplayState idle = DownloadStatusMonitor.BuildWindowDisplayState(
+            new DownloadStatusSnapshot(TrayAppStatus.Idle, 0));
+        Assert.Empty(idle.Items);
+        Assert.Equal("Aktuálně neprobíhá žádné stahování.", idle.EmptyStateMessage);
+
+        ActiveDownloadsDisplayState unconfigured = DownloadStatusMonitor.BuildWindowDisplayState(
+            new DownloadStatusSnapshot(TrayAppStatus.Disconnected, 0, "Není nastaveno"));
+        Assert.Empty(unconfigured.Items);
+        Assert.Contains("nastavte připojení", unconfigured.EmptyStateMessage);
+
+        ActiveDownloadsDisplayState offline = DownloadStatusMonitor.BuildWindowDisplayState(
+            new DownloadStatusSnapshot(TrayAppStatus.Disconnected, 0, "Timeout"));
+        Assert.Empty(offline.Items);
+        Assert.Contains("Nepřipojeno", offline.EmptyStateMessage);
     }
 
     [Theory]

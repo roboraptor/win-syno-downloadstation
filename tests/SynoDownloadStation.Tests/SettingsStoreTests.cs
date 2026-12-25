@@ -38,6 +38,7 @@ public class SettingsStoreTests : IDisposable
             EncryptedPassword = "abc==",
             DefaultDestination = "video/filmy",
             IgnoreSslErrors = true,
+            ShowActiveDownloadsInWindow = true,
             FavoriteDestinations = new List<string> { "video/filmy", "downloads" },
             RecentCustomDestinations = new List<string> { "tmp/a", "tmp/b" },
             LastSelectedDestination = "tmp/a"
@@ -51,6 +52,7 @@ public class SettingsStoreTests : IDisposable
         Assert.Equal(original.EncryptedPassword, loaded.EncryptedPassword);
         Assert.Equal(original.DefaultDestination, loaded.DefaultDestination);
         Assert.True(loaded.IgnoreSslErrors);
+        Assert.True(loaded.ShowActiveDownloadsInWindow);
         Assert.Equal(original.FavoriteDestinations, loaded.FavoriteDestinations);
         Assert.Equal(original.RecentCustomDestinations, loaded.RecentCustomDestinations);
         Assert.Equal(original.LastSelectedDestination, loaded.LastSelectedDestination);

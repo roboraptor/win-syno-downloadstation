@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SynoDownloadStation.Models;
 
@@ -15,6 +16,18 @@ public sealed record DownloadStatusSnapshot(
     int ActiveDownloadCount,
     string? ErrorMessage = null,
     IReadOnlyList<ActiveDownloadTask>? ActiveTasks = null);
+
+public sealed record ActiveDownloadDisplayItem(
+    string Title,
+    string ProgressText,
+    string? SeedersText,
+    string EtaText,
+    double ProgressValue);
+
+public sealed record ActiveDownloadsDisplayState(
+    string HeaderText,
+    string? EmptyStateMessage,
+    IReadOnlyList<ActiveDownloadDisplayItem> Items);
 
 public sealed class DownloadStatusMonitor : IDisposable
 {
@@ -126,12 +139,55 @@ public sealed class DownloadStatusMonitor : IDisposable
         ArgumentNullException.ThrowIfNull(task);
 
         string name = ShortenTitle(task.Title, DefaultShortTitleLength);
-        string percent = $"{task.ProgressPercent}%";
+        string percent = $"{task.ProgressPercent.ToString("0.0", CultureInfo.InvariantCulture)}%";
         string eta = FormatEta(task.EstimatedTimeRemaining);
 
         return task.Seeders.HasValue
             ? $"{name} {percent} S:{task.Seeders.Value} {eta}"
             : $"{name} {percent} {eta}";
+    }
+
+    public static ActiveDownloadsDisplayState BuildWindowDisplayState(DownloadStatusSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        switch (snapshot.Status)
+        {
+            case TrayAppStatus.Downloading:
+                if (snapshot.ActiveTasks is { Count: > 0 } tasks)
+                {
+                    var items = tasks
+                        .Select(task => new ActiveDownloadDisplayItem(
+                            Title: task.Title,
+                            ProgressText: $"{task.ProgressPercent.ToString("0.0", CultureInfo.InvariantCulture)}%",
+                            SeedersText: task.Seeders.HasValue ? $"S:{task.Seeders.Value}" : null,
+                            EtaText: FormatEta(task.EstimatedTimeRemaining),
+                            ProgressValue: task.ProgressPercent))
+                        .ToList();
+
+                    return new ActiveDownloadsDisplayState($"Aktuálně stahované ({items.Count})", null, items);
+                }
+
+                return new ActiveDownloadsDisplayState(
+                    $"Aktuálně stahované ({snapshot.ActiveDownloadCount})",
+                    "Načítám podrobnosti stahování...",
+                    Array.Empty<ActiveDownloadDisplayItem>());
+
+            case TrayAppStatus.Idle:
+                return new ActiveDownloadsDisplayState(
+                    "Aktuálně stahované",
+                    "Aktuálně neprobíhá žádné stahování.",
+                    Array.Empty<ActiveDownloadDisplayItem>());
+
+            default:
+                string message = string.Equals(snapshot.ErrorMessage, "Není nastaveno", StringComparison.Ordinal)
+                    ? "Nejprve nastavte připojení k Synology NAS."
+                    : "Nepřipojeno k Synology NAS.";
+                return new ActiveDownloadsDisplayState(
+                    "Aktuálně stahované",
+                    message,
+                    Array.Empty<ActiveDownloadDisplayItem>());
+        }
     }
 
     public static string FormatStatusTooltip(DownloadStatusSnapshot snapshot)

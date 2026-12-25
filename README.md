@@ -7,6 +7,7 @@ Minimalistická nativní Windows aplikace (C# / .NET 7 WPF) pro rychlé spoušt�
 ## Funkce
 - Běží po spuštění tiše v **oznamovací oblasti (System Tray)** se stavovou ikonou ve stylu Synology Download Station: oranžová šipka v pozadí je vždy statická, přední šipka ukazuje stav (**zelená** = vše dokončeno, **červená** = nepřipojeno / nelze se připojit, **modrá animovaná shora dolů** = probíhá stahování).
 - Tooltip na ikoně v Tray zobrazuje u aktivních stahování další řádky se zkráceným názvem (max 20 znaků), procenty, počtem seedů (`S:<počet>`) a ETA (nativní Win32 limit 127 znaků).
+- V nastavení lze zapnout volbu **Zobrazit aktuálně stahované v okně**, která nad pole pro odkaz přidá posouvatelný seznam všech aktivních stahování bez omezení počtu.
 - Jediná běžící instance — při opětovném spuštění se jen otevře stávající okno (případný `.torrent`/odkaz z parametru se předvyplní).
 - Levý klik na ikonu v Tray otevře okno; pravý klik nabízí **Otevřít**, **Nastavení** a **Ukončit**.
 - Tlačítko zavření (`X`), klávesa `Esc` i minimalizace skryjí okno zpět do Tray (úplné ukončení přes menu **Ukončit** v Tray).

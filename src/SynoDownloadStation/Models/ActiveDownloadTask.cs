@@ -7,10 +7,25 @@ public sealed record ActiveDownloadTask(
     long SpeedDownloadBytesPerSec,
     int? Seeders)
 {
-    public int ProgressPercent =>
-        TotalSizeBytes > 0
-            ? (int)Math.Clamp(Math.Round((double)DownloadedBytes * 100.0 / TotalSizeBytes), 0, 100)
-            : 0;
+    public double ProgressPercent
+    {
+        get
+        {
+            if (TotalSizeBytes <= 0 || DownloadedBytes <= 0)
+            {
+                return 0.0;
+            }
+
+            if (DownloadedBytes >= TotalSizeBytes)
+            {
+                return 100.0;
+            }
+
+            decimal raw = (decimal)DownloadedBytes * 100m / TotalSizeBytes;
+            decimal floored = Math.Floor(raw * 10m) / 10m;
+            return (double)Math.Clamp(floored, 0m, 99.9m);
+        }
+    }
 
     public TimeSpan? EstimatedTimeRemaining =>
         TotalSizeBytes > 0 && DownloadedBytes < TotalSizeBytes && SpeedDownloadBytesPerSec > 0

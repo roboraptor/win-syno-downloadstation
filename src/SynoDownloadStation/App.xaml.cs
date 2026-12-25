@@ -84,6 +84,7 @@ public partial class App : Application
         }
 
         _trayIconService.SetTooltip(DownloadStatusMonitor.FormatStatusTooltip(snapshot));
+        _mainWindow?.UpdateDownloadStatus(snapshot);
 
         switch (snapshot.Status)
         {

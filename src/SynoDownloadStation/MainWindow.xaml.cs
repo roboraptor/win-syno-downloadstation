@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private AppSettings _settings;
     private SynologyDownloadStationClient? _client;
     private string? _selectedTorrentPath;
+    private DownloadStatusSnapshot _latestStatusSnapshot = new(TrayAppStatus.Disconnected, 0, "Není nastaveno");
     private bool _isBusy;
     private bool _allowClose;
 
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
 
         _settings = _settingsStore.Load();
         PopulateSettingsUi(_settings);
+        RefreshActiveDownloadsSection();
         RefreshDestinationOptions(DestinationManager.ResolveInitialDestination(_settings));
         UpdateHeaderSubtitle();
 
@@ -129,12 +131,47 @@ public partial class MainWindow : Window
         }
     }
 
+    public void UpdateDownloadStatus(DownloadStatusSnapshot snapshot)
+    {
+        _latestStatusSnapshot = snapshot;
+        RefreshActiveDownloadsSection();
+    }
+
+    private void RefreshActiveDownloadsSection()
+    {
+        if (!_settings.ShowActiveDownloadsInWindow)
+        {
+            ActiveDownloadsSection.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ActiveDownloadsDisplayState state = DownloadStatusMonitor.BuildWindowDisplayState(_latestStatusSnapshot);
+        ActiveDownloadsHeaderText.Text = state.HeaderText;
+
+        if (state.Items.Count > 0)
+        {
+            ActiveDownloadsEmptyText.Visibility = Visibility.Collapsed;
+            ActiveDownloadsItemsControl.ItemsSource = state.Items;
+            ActiveDownloadsScrollViewer.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ActiveDownloadsItemsControl.ItemsSource = null;
+            ActiveDownloadsScrollViewer.Visibility = Visibility.Collapsed;
+            ActiveDownloadsEmptyText.Text = state.EmptyStateMessage ?? string.Empty;
+            ActiveDownloadsEmptyText.Visibility = Visibility.Visible;
+        }
+
+        ActiveDownloadsSection.Visibility = Visibility.Visible;
+    }
+
     private void PopulateSettingsUi(AppSettings settings)
     {
         ServerUrlTextBox.Text = settings.ServerUrl;
         UsernameTextBox.Text = settings.Username;
         PasswordInput.Password = SecretProtector.Unprotect(settings.EncryptedPassword);
         IgnoreSslCheckBox.IsChecked = settings.IgnoreSslErrors;
+        ShowActiveDownloadsCheckBox.IsChecked = settings.ShowActiveDownloadsInWindow;
 
         _favoriteDestinations.Clear();
         foreach (string fav in DestinationManager.NormalizeFavorites(settings.FavoriteDestinations))
@@ -267,6 +304,7 @@ public partial class MainWindow : Window
             EncryptedPassword = SecretProtector.Protect(plainPassword),
             DefaultDestination = DestinationManager.NormalizePath(_settings.DefaultDestination),
             IgnoreSslErrors = IgnoreSslCheckBox.IsChecked == true,
+            ShowActiveDownloadsInWindow = ShowActiveDownloadsCheckBox.IsChecked == true,
             FavoriteDestinations = normalizedFavorites,
             RecentCustomDestinations = prunedRecents,
             LastSelectedDestination = DestinationManager.NormalizePath(_settings.LastSelectedDestination)
@@ -290,6 +328,7 @@ public partial class MainWindow : Window
             _favoriteDestinations.Add(fav);
         }
         UpdateEmptyFavoritesHint();
+        RefreshActiveDownloadsSection();
         RefreshDestinationOptions();
         ResetClient();
         UpdateHeaderSubtitle();
