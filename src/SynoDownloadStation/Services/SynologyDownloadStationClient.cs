@@ -148,9 +148,7 @@ public sealed class SynologyDownloadStationClient : IDisposable
         }
 
         byte[] fileBytes = await File.ReadAllBytesAsync(filePath, ct).ConfigureAwait(false);
-        var fileInfo = new FileInfo(filePath);
-        string fileName = fileInfo.Name;
-        long mtimeMs = new DateTimeOffset(fileInfo.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+        string fileName = Path.GetFileName(filePath);
         string cleanDest = NormalizeDestination(destination);
 
         await ExecuteWithSessionRetryAsync(async token =>
@@ -159,7 +157,7 @@ public sealed class SynologyDownloadStationClient : IDisposable
             {
                 try
                 {
-                    await CreateTaskFromFileV2Async(_ds2TaskInfo, fileName, fileBytes, mtimeMs, cleanDest, token).ConfigureAwait(false);
+                    await CreateTaskFromFileV2Async(_ds2TaskInfo, fileName, fileBytes, cleanDest, token).ConfigureAwait(false);
                     return;
                 }
                 catch (SynologyApiException ex) when (IsFallbackEligible(ex) && _ds1TaskInfo is not null)
@@ -589,7 +587,7 @@ public sealed class SynologyDownloadStationClient : IDisposable
         {
             await action(ct).ConfigureAwait(false);
         }
-        catch (SynologyApiException ex) when (ex.ErrorCode is 106 or 107)
+        catch (SynologyApiException ex) when (ex.ErrorCode is 106 or 107 or 119)
         {
             _sid = null;
             _synoToken = null;
@@ -651,24 +649,27 @@ public sealed class SynologyDownloadStationClient : IDisposable
         ApiEndpointInfo info,
         string fileName,
         byte[] fileBytes,
-        long mtimeMs,
         string cleanDest,
         CancellationToken ct)
     {
         int version = Math.Clamp(Math.Min(info.MaxVersion, 2), info.MinVersion, 2);
-        using MultipartFormDataContent multipart = CreateCleanMultipart();
+        var fields = new List<KeyValuePair<string, string>>
+        {
+            new("api", Ds2TaskApiName),
+            new("version", version.ToString(CultureInfo.InvariantCulture)),
+            new("method", "create"),
+            new("type", "\"file\""),
+            new("file", "[\"torrent\"]"),
+            new("create_list", "false")
+        };
 
-        AddFormField(multipart, "api", Ds2TaskApiName);
-        AddFormField(multipart, "version", version.ToString(CultureInfo.InvariantCulture));
-        AddFormField(multipart, "method", "create");
-        AddFormField(multipart, "type", "\"file\"");
-        AddFormField(multipart, "file", "[\"torrent\"]");
-        AddFormField(multipart, "destination", JsonSerializer.Serialize(cleanDest));
-        AddFormField(multipart, "create_list", "false");
-        AddFormField(multipart, "mtime", mtimeMs.ToString(CultureInfo.InvariantCulture));
-        AddFormField(multipart, "size", fileBytes.Length.ToString(CultureInfo.InvariantCulture));
+        if (!string.IsNullOrEmpty(cleanDest))
+        {
+            fields.Add(new("destination", JsonSerializer.Serialize(cleanDest)));
+        }
+
         // Synology requires the uploaded binary file to be the absolute last multipart field.
-        AddFileField(multipart, "torrent", fileName, fileBytes);
+        using ByteArrayContent multipart = BuildMultipartContent(fields, "torrent", fileName, fileBytes);
 
         string url = BuildAuthenticatedUrl(info.Path);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -687,18 +688,20 @@ public sealed class SynologyDownloadStationClient : IDisposable
         string cleanDest,
         CancellationToken ct)
     {
-        using MultipartFormDataContent multipart = CreateCleanMultipart();
+        var fields = new List<KeyValuePair<string, string>>
+        {
+            new("api", Ds1TaskApiName),
+            new("version", "1"),
+            new("method", "create")
+        };
 
-        AddFormField(multipart, "api", Ds1TaskApiName);
-        AddFormField(multipart, "version", "1");
-        AddFormField(multipart, "method", "create");
         if (!string.IsNullOrEmpty(cleanDest))
         {
-            AddFormField(multipart, "destination", cleanDest);
+            fields.Add(new("destination", cleanDest));
         }
 
         // Synology requires the uploaded binary file to be the absolute last multipart field.
-        AddFileField(multipart, "file", fileName, fileBytes);
+        using ByteArrayContent multipart = BuildMultipartContent(fields, "file", fileName, fileBytes);
 
         string url = BuildAuthenticatedUrl(info.Path);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -795,37 +798,43 @@ public sealed class SynologyDownloadStationClient : IDisposable
         }
     }
 
-    private static MultipartFormDataContent CreateCleanMultipart()
+    private static ByteArrayContent BuildMultipartContent(
+        IReadOnlyList<KeyValuePair<string, string>> fields,
+        string fileFieldName,
+        string fileName,
+        byte[] fileBytes)
     {
-        string boundary = "----SynoDsBoundary" + Guid.NewGuid().ToString("N");
-        var multipart = new MultipartFormDataContent(boundary);
-        // Synology can reject quoted boundary values with error 101.
-        multipart.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/form-data; boundary={boundary}");
-        return multipart;
-    }
+        // Format matches Sonarr's DownloadStationTaskProxyV2 / HttpRequestBuilder for strict DSM 7 parsing:
+        // unquoted boundary, CRLF endings, no Content-Type on text fields, ASCII filename only (no filename*=).
+        string boundary = "-----------------------------" + Guid.NewGuid().ToString("N")[..14];
+        string safeFileName = UrlHelper.SanitizeAsciiFileName(fileName);
 
-    private static void AddFormField(MultipartFormDataContent multipart, string name, string value)
-    {
-        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(value));
-        content.Headers.ContentType = null;
-        content.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
+        using var bodyStream = new MemoryStream();
+        using (var writer = new StreamWriter(bodyStream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), bufferSize: 1024, leaveOpen: true))
         {
-            Name = $"\"{name}\""
-        };
-        multipart.Add(content);
-    }
+            foreach (KeyValuePair<string, string> field in fields)
+            {
+                writer.Write($"--{boundary}\r\n");
+                writer.Write($"Content-Disposition: form-data; name=\"{field.Key}\"\r\n");
+                writer.Write("\r\n");
+                writer.Write($"{field.Value}\r\n");
+            }
 
-    private static void AddFileField(MultipartFormDataContent multipart, string fieldName, string fileName, byte[] bytes)
-    {
-        var fileContent = new ByteArrayContent(bytes);
-        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/x-bittorrent");
-        fileContent.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
-        {
-            Name = $"\"{fieldName}\"",
-            FileName = $"\"{UrlHelper.SanitizeAsciiFileName(fileName)}\"",
-            FileNameStar = fileName
-        };
-        multipart.Add(fileContent);
+            writer.Write($"--{boundary}\r\n");
+            writer.Write($"Content-Disposition: form-data; name=\"{fileFieldName}\"; filename=\"{safeFileName}\"\r\n");
+            writer.Write("Content-Type: application/octet-stream\r\n");
+            writer.Write("\r\n");
+            writer.Flush();
+
+            bodyStream.Write(fileBytes, 0, fileBytes.Length);
+
+            writer.Write($"\r\n--{boundary}--\r\n");
+            writer.Flush();
+        }
+
+        var content = new ByteArrayContent(bodyStream.ToArray());
+        content.Headers.TryAddWithoutValidation("Content-Type", $"multipart/form-data; boundary={boundary}");
+        return content;
     }
 
     private static ApiEndpointInfo? ParseEndpointInfo(JsonElement data, string apiName)

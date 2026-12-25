@@ -164,27 +164,68 @@ public class SynologyDownloadStationClientTests : IDisposable
 
         CapturedRequest uploadReq = handler.Requests[2];
         Assert.NotNull(uploadReq.ContentType);
-        Assert.StartsWith("multipart/form-data; boundary=----SynoDsBoundary", uploadReq.ContentType);
+        Assert.StartsWith("multipart/form-data; boundary=-----------------------------", uploadReq.ContentType);
         Assert.DoesNotContain("\"", uploadReq.ContentType);
 
         string body = uploadReq.BodyText;
         Assert.Contains("name=\"type\"", body);
         Assert.Contains("\"file\"", body);
         Assert.Contains("[\"torrent\"]", body);
+        Assert.Contains("name=\"create_list\"", body);
         Assert.Contains("name=\"destination\"", body);
         Assert.Contains("\"downloads\"", body);
-        Assert.Contains($"name=\"size\"", body);
-        Assert.Contains(payload.Length.ToString(), body);
-        Assert.Contains("name=\"mtime\"", body);
+        Assert.DoesNotContain("name=\"size\"", body);
+        Assert.DoesNotContain("name=\"mtime\"", body);
         Assert.Contains("filename=\"test_cesky.torrent\"", body);
+        Assert.DoesNotContain("filename*=", body);
+        Assert.Contains("Content-Type: application/octet-stream", body);
         Assert.Contains("name=\"torrent\"", body);
         Assert.Contains("d8:announce15:http://test/ann4:infod4:name4:teste", body);
 
         // Verify the binary file field "torrent" is strictly the last part in the multipart body.
-        int sizeIndex = body.IndexOf("name=\"size\"", StringComparison.Ordinal);
-        int mtimeIndex = body.IndexOf("name=\"mtime\"", StringComparison.Ordinal);
+        int destIndex = body.IndexOf("name=\"destination\"", StringComparison.Ordinal);
         int torrentPartIndex = body.IndexOf("name=\"torrent\"", StringComparison.Ordinal);
-        Assert.True(sizeIndex >= 0 && mtimeIndex >= 0 && torrentPartIndex > sizeIndex && torrentPartIndex > mtimeIndex);
+        Assert.True(destIndex >= 0 && torrentPartIndex > destIndex);
+    }
+
+    [Fact]
+    public async Task CreateTaskFromFileAsync_Dsm7_WhenDestinationEmpty_OmitsDestinationField()
+    {
+        string torrentPath = Path.Combine(_tempDir, "default_dest.torrent");
+        await File.WriteAllBytesAsync(torrentPath, new byte[] { 10, 20, 30 });
+
+        var handler = new FakeHttpMessageHandler(req =>
+        {
+            if (req.Uri.AbsolutePath.EndsWith("query.cgi"))
+            {
+                return JsonResponse("""
+                {
+                  "success": true,
+                  "data": {
+                    "SYNO.API.Auth": { "path": "entry.cgi", "minVersion": 1, "maxVersion": 7 },
+                    "SYNO.DownloadStation2.Task": { "path": "entry.cgi", "minVersion": 1, "maxVersion": 2 }
+                  }
+                }
+                """);
+            }
+
+            if (req.BodyText.Contains("method=login"))
+            {
+                return JsonResponse("""{ "success": true, "data": { "sid": "SID_DEF", "synotoken": "TOK_DEF" } }""");
+            }
+
+            return JsonResponse("""{ "success": true, "data": {} }""");
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var client = new SynologyDownloadStationClient("https://192.168.1.50:5001", "user", "secret", httpClient);
+
+        await client.CreateTaskFromFileAsync(torrentPath, null);
+
+        string body = handler.Requests[2].BodyText;
+        Assert.DoesNotContain("name=\"destination\"", body);
+        Assert.DoesNotContain("filename*=", body);
+        Assert.Contains("name=\"torrent\"; filename=\"default_dest.torrent\"", body);
     }
 
     [Fact]

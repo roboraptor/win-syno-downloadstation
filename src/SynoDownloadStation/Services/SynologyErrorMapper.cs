@@ -54,6 +54,9 @@ public static class SynologyErrorMapper
             105 => "Přihlášený účet nemá oprávnění k aplikaci Download Station (povolte jej v DSM → Ovládací panel → Oprávnění aplikací).",
             106 => "Relace na Synology vypršela.",
             107 => "Relace byla přerušena jiným přihlášením.",
+            108 => "Nahrání souboru na Synology selhalo (chyba 108).",
+            109 => "Síťové připojení je nestabilní nebo je Synology zaneprázdněno.",
+            119 => "Relace na Synology není platná (SID nenalezeno).",
             _ => $"Synology vrátilo chybu (kód {errorCode}, kontext {context})."
         };
     }

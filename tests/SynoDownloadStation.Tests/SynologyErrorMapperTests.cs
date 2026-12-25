@@ -11,6 +11,8 @@ public class SynologyErrorMapperTests
     [InlineData(406, "Task", "výchozí cílová složka")]
     [InlineData(105, "Task", "oprávnění")]
     [InlineData(106, "Common", "vypršela")]
+    [InlineData(108, "Task", "Nahrání souboru")]
+    [InlineData(119, "Common", "SID")]
     public void GetMessage_ReturnsLocalizedCzechError(int code, string context, string expectedSubstring)
     {
         string message = SynologyErrorMapper.GetMessage(code, context);

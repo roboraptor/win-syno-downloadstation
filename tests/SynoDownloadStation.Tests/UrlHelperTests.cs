@@ -48,4 +48,12 @@ public class UrlHelperTests
         Assert.Equal("prilis_zlutoucky _test_.torrent", sanitized);
         Assert.All(sanitized, c => Assert.InRange(c, (char)32, (char)126));
     }
+
+    [Fact]
+    public void SanitizeAsciiFileName_ReplacesForbiddenPathAndHeaderChars()
+    {
+        string sanitized = UrlHelper.SanitizeAsciiFileName("a/b\\c:d*e?f<g>h|i;j'k.torrent");
+
+        Assert.Equal("a_b_c_d_e_f_g_h_i_j_k.torrent", sanitized);
+    }
 }

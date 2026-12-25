@@ -80,7 +80,7 @@ public static class UrlHelper
                 continue;
             }
 
-            if (c < 32 || c > 126 || c == '"' || c == '\\' || c == ';')
+            if (c < 32 || c > 126 || c is '"' or '\\' or '/' or ':' or '*' or '?' or '<' or '>' or '|' or ';' or '\'')
             {
                 builder.Append('_');
             }
